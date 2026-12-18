@@ -116,9 +116,8 @@ cmd_run() {
   fi
 
   ssh -f -N -o ExitOnForwardFailure=yes -L "127.0.0.1:${fwd_port}:127.0.0.1:1080" "${REMOTE_HOST}"
-  local ssh_pid
-  ssh_pid="$(pgrep -n -f "127.0.0.1:${fwd_port}:127.0.0.1:1080" || true)"
-  trap '[[ -n "${ssh_pid}" ]] && kill "${ssh_pid}" 2>/dev/null || true' EXIT
+  SSH_FWD_PID="$(pgrep -n -f "127.0.0.1:${fwd_port}:127.0.0.1:1080" || true)"
+  trap '[[ -n "${SSH_FWD_PID:-}" ]] && kill "${SSH_FWD_PID:-}" 2>/dev/null || true' EXIT
 
   ALL_PROXY="socks5h://127.0.0.1:${fwd_port}" \
   all_proxy="socks5h://127.0.0.1:${fwd_port}" \
