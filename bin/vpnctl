@@ -12,6 +12,7 @@ fi
 REMOTE_HOST="${VPNCTL_REMOTE_HOST:-godmachine81@fedora-mini}"
 BRIDGE_URL="${VPNCTL_BRIDGE_URL:-http://fedora-mini:9000}"
 LOCAL_SOCKS_PORT="${VPNCTL_LOCAL_SOCKS_PORT:-1080}"
+REMOTE_ONLY_HOST="${REMOTE_HOST#*@}"
 
 usage() {
   cat <<'HELP'
@@ -22,11 +23,25 @@ Commands:
   stop            Stop remote WireGuard bridge service on fedora-mini
   restart         Restart remote WireGuard bridge service
   rotate          Rotate to a fresh Proton WireGuard exit IP on fedora-mini
-  status          Show active profile, exit IP, and pool summary
+  status          Show active profile, exit IP, pool size, and SOCKS5 info
+  socks           Print ready-to-use SOCKS5 proxy endpoints and export commands
   ip              Print current remote WireGuard exit IP
   run <cmd...>    Run any local command tunneled through fedora-mini's SOCKS5 proxy
   help            Show this help message
 HELP
+}
+
+print_socks_info() {
+  local remote_sock
+  remote_sock="$(curl -fsS "${BRIDGE_URL}/admin/status" 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('socks5_endpoint','socks5h://127.0.0.1:1080'))" 2>/dev/null || echo "socks5h://127.0.0.1:1080")"
+  cat <<SOCKSEOF
+SOCKS5 Info:
+  Remote Bind (on ${REMOTE_ONLY_HOST}): ${remote_sock}
+  Local Forward URI:            socks5h://127.0.0.1:${LOCAL_SOCKS_PORT}
+  SSH Tunnel Command:           ssh -N -L 127.0.0.1:${LOCAL_SOCKS_PORT}:127.0.0.1:1080 ${REMOTE_HOST}
+  Shell Export (with tunnel):   export ALL_PROXY=socks5h://127.0.0.1:${LOCAL_SOCKS_PORT} HTTPS_PROXY=socks5h://127.0.0.1:${LOCAL_SOCKS_PORT}
+  OpenAI LAN Bridge URL:        ${BRIDGE_URL}/v1
+SOCKSEOF
 }
 
 cmd_start() {
@@ -34,7 +49,7 @@ cmd_start() {
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
       echo "vpnctl: started (${REMOTE_HOST})"
-      cmd_ip
+      cmd_status
       return 0
     fi
     sleep 1
@@ -52,7 +67,7 @@ cmd_restart() {
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
       echo "vpnctl: restarted (${REMOTE_HOST})"
-      cmd_ip
+      cmd_status
       return 0
     fi
     sleep 1
@@ -62,32 +77,32 @@ cmd_restart() {
 cmd_rotate() {
   local resp
   resp="$(curl -fsS -X POST "${BRIDGE_URL}/admin/rotate")"
-  printf '%s\n' "${resp}" | python3 -c '
+  printf '%s\n' "${resp}" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
-t = d.get("tunnel", {})
-print(f"Rotated -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(\"exit_ip\")}")
-'
+t = d.get('tunnel', {})
+print(f'Rotated -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(\"exit_ip\")}')
+"
+  print_socks_info
 }
 
 cmd_status() {
-  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c '
+  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
-print(f"Running:        {d.get(\"running\")}")
-print(f"Active Profile: {d.get(\"active_profile\")}")
-print(f"Exit IP:        {d.get(\"active_exit_ip\")}")
-print(f"SOCKS5 Socket:  {d.get(\"socks5_endpoint\")}")
-print(f"Pool Size:      {d.get(\"pool_size\")} profiles")
-'
+print('Running:       ', d.get('running'))
+print('Active Profile:', d.get('active_profile'))
+print('Exit IP:       ', d.get('active_exit_ip'))
+print('Pool Size:     ', d.get('pool_size'), 'profiles')
+"
+  print_socks_info
 }
 
 cmd_ip() {
-  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c '
+  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
-d = json.load(sys.stdin)
-print(d.get("active_exit_ip", "unknown"))
-'
+print(json.load(sys.stdin).get('active_exit_ip', 'unknown'))
+"
 }
 
 cmd_run() {
@@ -120,6 +135,7 @@ case "${1:-help}" in
   restart) cmd_restart ;;
   rotate)  cmd_rotate ;;
   status)  cmd_status ;;
+  socks)   print_socks_info ;;
   ip)      cmd_ip ;;
   run)     shift; cmd_run "$@" ;;
   -h|--help|help) usage ;;
