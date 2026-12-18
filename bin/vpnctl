@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CFG_ENV="${HOME}/.config/vpnctl/.env"
+if [[ -f "${CFG_ENV}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${CFG_ENV}"
+  set +a
+fi
+
+REMOTE_HOST="${VPNCTL_REMOTE_HOST:-godmachine81@fedora-mini}"
+BRIDGE_URL="${VPNCTL_BRIDGE_URL:-http://fedora-mini:9000}"
+LOCAL_SOCKS_PORT="${VPNCTL_LOCAL_SOCKS_PORT:-1080}"
+
+usage() {
+  cat <<'HELP'
+Usage: vpnctl <command> [args...]
+
+Commands:
+  start           Start remote WireGuard bridge service on fedora-mini
+  stop            Stop remote WireGuard bridge service on fedora-mini
+  restart         Restart remote WireGuard bridge service
+  rotate          Rotate to a fresh Proton WireGuard exit IP on fedora-mini
+  status          Show active profile, exit IP, and pool summary
+  ip              Print current remote WireGuard exit IP
+  run <cmd...>    Run any local command tunneled through fedora-mini's SOCKS5 proxy
+  help            Show this help message
+HELP
+}
+
+cmd_start() {
+  ssh -n "${REMOTE_HOST}" 'systemctl --user enable --now sockswitch-bridge.service'
+  for _ in $(seq 1 20); do
+    if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
+      echo "vpnctl: started (${REMOTE_HOST})"
+      cmd_ip
+      return 0
+    fi
+    sleep 1
+  done
+  echo "vpnctl: service started, waiting for tunnel handshake..." >&2
+}
+
+cmd_stop() {
+  ssh -n "${REMOTE_HOST}" 'systemctl --user stop sockswitch-bridge.service'
+  echo "vpnctl: stopped (${REMOTE_HOST})"
+}
+
+cmd_restart() {
+  ssh -n "${REMOTE_HOST}" 'systemctl --user restart sockswitch-bridge.service'
+  for _ in $(seq 1 20); do
+    if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
+      echo "vpnctl: restarted (${REMOTE_HOST})"
+      cmd_ip
+      return 0
+    fi
+    sleep 1
+  done
+}
+
+cmd_rotate() {
+  local resp
+  resp="$(curl -fsS -X POST "${BRIDGE_URL}/admin/rotate")"
+  printf '%s\n' "${resp}" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+t = d.get("tunnel", {})
+print(f"Rotated -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(\"exit_ip\")}")
+'
+}
+
+cmd_status() {
+  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(f"Running:        {d.get(\"running\")}")
+print(f"Active Profile: {d.get(\"active_profile\")}")
+print(f"Exit IP:        {d.get(\"active_exit_ip\")}")
+print(f"SOCKS5 Socket:  {d.get(\"socks5_endpoint\")}")
+print(f"Pool Size:      {d.get(\"pool_size\")} profiles")
+'
+}
+
+cmd_ip() {
+  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print(d.get("active_exit_ip", "unknown"))
+'
+}
+
+cmd_run() {
+  if [[ "$#" -eq 0 ]]; then
+    echo "Error: specify a command to run (e.g., vpnctl run curl -s https://ipify.org)" >&2
+    exit 1
+  fi
+  local fwd_port="${LOCAL_SOCKS_PORT}"
+  if ss -tln | grep -q ":${fwd_port} "; then
+    fwd_port="$((LOCAL_SOCKS_PORT + 100))"
+  fi
+
+  ssh -f -N -o ExitOnForwardFailure=yes -L "127.0.0.1:${fwd_port}:127.0.0.1:1080" "${REMOTE_HOST}"
+  local ssh_pid
+  ssh_pid="$(pgrep -n -f "127.0.0.1:${fwd_port}:127.0.0.1:1080" || true)"
+  trap '[[ -n "${ssh_pid}" ]] && kill "${ssh_pid}" 2>/dev/null || true' EXIT
+
+  ALL_PROXY="socks5h://127.0.0.1:${fwd_port}" \
+  all_proxy="socks5h://127.0.0.1:${fwd_port}" \
+  HTTPS_PROXY="socks5h://127.0.0.1:${fwd_port}" \
+  https_proxy="socks5h://127.0.0.1:${fwd_port}" \
+  HTTP_PROXY="socks5h://127.0.0.1:${fwd_port}" \
+  http_proxy="socks5h://127.0.0.1:${fwd_port}" \
+  "$@"
+}
+
+case "${1:-help}" in
+  start)   cmd_start ;;
+  stop)    cmd_stop ;;
+  restart) cmd_restart ;;
+  rotate)  cmd_rotate ;;
+  status)  cmd_status ;;
+  ip)      cmd_ip ;;
+  run)     shift; cmd_run "$@" ;;
+  -h|--help|help) usage ;;
+  *) echo "Unknown command: $1" >&2; usage; exit 1 ;;
+esac

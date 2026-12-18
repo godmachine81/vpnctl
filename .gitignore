@@ -1,0 +1,9 @@
+*.conf
+*.key
+*.pem
+.env
+.env.*
+!.env.example
+__pycache__/
+*.log
+*.pid
