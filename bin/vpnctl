@@ -45,7 +45,7 @@ SOCKSEOF
 }
 
 cmd_start() {
-  ssh -n "${REMOTE_HOST}" 'systemctl --user enable --now sockswitch-bridge.service'
+  ssh -n "${REMOTE_HOST}" 'systemctl --user enable --now duckai-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
       echo "vpnctl: started on fedora-mini (${MINI_IP})"
@@ -58,12 +58,12 @@ cmd_start() {
 }
 
 cmd_stop() {
-  ssh -n "${REMOTE_HOST}" 'systemctl --user stop sockswitch-bridge.service'
+  ssh -n "${REMOTE_HOST}" 'systemctl --user stop duckai-bridge.service'
   echo "vpnctl: stopped on fedora-mini (${MINI_IP})"
 }
 
 cmd_restart() {
-  ssh -n "${REMOTE_HOST}" 'systemctl --user restart sockswitch-bridge.service'
+  ssh -n "${REMOTE_HOST}" 'systemctl --user restart duckai-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
       echo "vpnctl: restarted on fedora-mini (${MINI_IP})"

@@ -8,7 +8,7 @@ modifying local network routes or requiring root privileges.
 
 ## 2. Architecture & Invariants
 - **Remote Execution Only:** WireGuard `.conf` profiles remain strictly on the
-  remote host (`~/.config/sockswitch-openai-bridge/profiles/`). `vpnctl` never
+  remote host (`~/.config/duckai-bridge/profiles/`). `vpnctl` never
   downloads or stores private keys locally.
 - **Zero-Leak Tunneling (`vpnctl run`):** Uses an on-demand SSH local port
   forward (`-L 127.0.0.1:<port>:127.0.0.1:1080`) paired with `ALL_PROXY=socks5h://`
