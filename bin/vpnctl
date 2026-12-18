@@ -9,38 +9,38 @@ if [[ -f "${CFG_ENV}" ]]; then
   set +a
 fi
 
-REMOTE_HOST="${VPNCTL_REMOTE_HOST:-godmachine81@fedora-mini}"
-BRIDGE_URL="${VPNCTL_BRIDGE_URL:-http://fedora-mini:9000}"
-LOCAL_SOCKS_PORT="${VPNCTL_LOCAL_SOCKS_PORT:-1080}"
-REMOTE_ONLY_HOST="${REMOTE_HOST#*@}"
+MINI_IP="${VPNCTL_MINI_IP:-192.168.18.251}"
+REMOTE_HOST="${VPNCTL_REMOTE_HOST:-godmachine81@${MINI_IP}}"
+SOCKS_PORT="${VPNCTL_SOCKS_PORT:-1080}"
+BRIDGE_PORT="${VPNCTL_BRIDGE_PORT:-9000}"
+BRIDGE_URL="http://${MINI_IP}:${BRIDGE_PORT}"
+SOCKS_URI="socks5h://${MINI_IP}:${SOCKS_PORT}"
 
 usage() {
-  cat <<'HELP'
+  cat <<HELP
 Usage: vpnctl <command> [args...]
 
 Commands:
-  start           Start remote WireGuard bridge service on fedora-mini
-  stop            Stop remote WireGuard bridge service on fedora-mini
-  restart         Restart remote WireGuard bridge service
-  rotate          Rotate to a fresh Proton WireGuard exit IP on fedora-mini
-  status          Show active profile, exit IP, pool size, and SOCKS5 info
-  socks           Print ready-to-use SOCKS5 proxy endpoints and export commands
+  start           Start remote WireGuard bridge service on ${MINI_IP}
+  stop            Stop remote WireGuard bridge service on ${MINI_IP}
+  restart         Restart remote WireGuard bridge service on ${MINI_IP}
+  rotate          Rotate to a fresh Proton WireGuard exit IP on ${MINI_IP}
+  status          Show active profile, exit IP, and ${MINI_IP} SOCKS5 proxy settings
+  socks           Print opt-in SOCKS5 proxy settings for individual apps
   ip              Print current remote WireGuard exit IP
-  run <cmd...>    Run any local command tunneled through fedora-mini's SOCKS5 proxy
+  run <cmd...>    Run a single command routed through ${SOCKS_URI}
   help            Show this help message
 HELP
 }
 
 print_socks_info() {
-  local remote_sock
-  remote_sock="$(curl -fsS "${BRIDGE_URL}/admin/status" 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('socks5_endpoint','socks5h://127.0.0.1:1080'))" 2>/dev/null || echo "socks5h://127.0.0.1:1080")"
   cat <<SOCKSEOF
-SOCKS5 Info:
-  Remote Bind (on ${REMOTE_ONLY_HOST}): ${remote_sock}
-  Local Forward URI:            socks5h://127.0.0.1:${LOCAL_SOCKS_PORT}
-  SSH Tunnel Command:           ssh -N -L 127.0.0.1:${LOCAL_SOCKS_PORT}:127.0.0.1:1080 ${REMOTE_HOST}
-  Shell Export (with tunnel):   export ALL_PROXY=socks5h://127.0.0.1:${LOCAL_SOCKS_PORT} HTTPS_PROXY=socks5h://127.0.0.1:${LOCAL_SOCKS_PORT}
-  OpenAI LAN Bridge URL:        ${BRIDGE_URL}/v1
+Opt-In App Proxy Info (runs on fedora-mini @ ${MINI_IP}; nothing routed unless configured per-app):
+  SOCKS5 Host / Port:   ${MINI_IP} : ${SOCKS_PORT} (enable Remote DNS / SOCKS5h)
+  SOCKS5 Proxy URI:     ${SOCKS_URI}
+  Shell Export (opt-in): export ALL_PROXY=${SOCKS_URI} HTTPS_PROXY=${SOCKS_URI}
+  Per-Command Wrapper:  vpnctl run <command>
+  OpenAI LAN API URL:   ${BRIDGE_URL}/v1
 SOCKSEOF
 }
 
@@ -48,7 +48,7 @@ cmd_start() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user enable --now sockswitch-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
-      echo "vpnctl: started (${REMOTE_HOST})"
+      echo "vpnctl: started on fedora-mini (${MINI_IP})"
       cmd_status
       return 0
     fi
@@ -59,14 +59,14 @@ cmd_start() {
 
 cmd_stop() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user stop sockswitch-bridge.service'
-  echo "vpnctl: stopped (${REMOTE_HOST})"
+  echo "vpnctl: stopped on fedora-mini (${MINI_IP})"
 }
 
 cmd_restart() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user restart sockswitch-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
-      echo "vpnctl: restarted (${REMOTE_HOST})"
+      echo "vpnctl: restarted on fedora-mini (${MINI_IP})"
       cmd_status
       return 0
     fi
@@ -81,7 +81,7 @@ cmd_rotate() {
 import json, sys
 d = json.load(sys.stdin)
 t = d.get('tunnel', {})
-print(f'Rotated -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(\"exit_ip\")}')
+print(f'Rotated (${MINI_IP}) -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(\"exit_ip\")}')
 "
   print_socks_info
 }
@@ -90,6 +90,7 @@ cmd_status() {
   curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
+print('Remote Host:    fedora-mini (${MINI_IP})')
 print('Running:       ', d.get('running'))
 print('Active Profile:', d.get('active_profile'))
 print('Exit IP:       ', d.get('active_exit_ip'))
@@ -107,24 +108,15 @@ print(json.load(sys.stdin).get('active_exit_ip', 'unknown'))
 
 cmd_run() {
   if [[ "$#" -eq 0 ]]; then
-    echo "Error: specify a command to run (e.g., vpnctl run curl -s https://ipify.org)" >&2
+    echo "Error: specify a command to run (e.g., vpnctl run curl -fsSL https://${API_HOST})" >&2
     exit 1
   fi
-  local fwd_port="${LOCAL_SOCKS_PORT}"
-  if ss -tln | grep -q ":${fwd_port} "; then
-    fwd_port="$((LOCAL_SOCKS_PORT + 100))"
-  fi
-
-  ssh -f -N -o ExitOnForwardFailure=yes -L "127.0.0.1:${fwd_port}:127.0.0.1:1080" "${REMOTE_HOST}"
-  SSH_FWD_PID="$(pgrep -n -f "127.0.0.1:${fwd_port}:127.0.0.1:1080" || true)"
-  trap '[[ -n "${SSH_FWD_PID:-}" ]] && kill "${SSH_FWD_PID:-}" 2>/dev/null || true' EXIT
-
-  ALL_PROXY="socks5h://127.0.0.1:${fwd_port}" \
-  all_proxy="socks5h://127.0.0.1:${fwd_port}" \
-  HTTPS_PROXY="socks5h://127.0.0.1:${fwd_port}" \
-  https_proxy="socks5h://127.0.0.1:${fwd_port}" \
-  HTTP_PROXY="socks5h://127.0.0.1:${fwd_port}" \
-  http_proxy="socks5h://127.0.0.1:${fwd_port}" \
+  ALL_PROXY="${SOCKS_URI}" \
+  all_proxy="${SOCKS_URI}" \
+  HTTPS_PROXY="${SOCKS_URI}" \
+  https_proxy="${SOCKS_URI}" \
+  HTTP_PROXY="${SOCKS_URI}" \
+  http_proxy="${SOCKS_URI}" \
   "$@"
 }
 
