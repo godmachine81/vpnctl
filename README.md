@@ -1,56 +1,61 @@
 # vpnctl
 
-A lightweight Bash CLI controller for managing and routing individual commands through a remote userspace WireGuard SOCKS5h proxy and [`duckai-bridge`](https://github.com) daemon on your LAN—built as the WireGuard counterpart to [`torctl`](https://github.com) with **zero system-wide routing changes**.
+`vpnctl` is a lightweight Bash client that lets you control a remote `duckai-bridge` host over SSH and route individual terminal commands through its WireGuard SOCKS5h proxy (`:1080`) without changing your workstation's system-wide network routes. It serves as the WireGuard counterpart to `torctl`.
 
-## Features & Use Cases
-- **Strictly Opt-In Per-Command Tunneling (`vpnctl run <cmd>`):** Injects `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, and `GIT_SSH_COMMAND` (`ProxyCommand` via `nc -X 5`) for a single CLI process without modifying your workstation's routing table.
-- **Instant Exit IP Rotation (`vpnctl rotate`):** Triggers an immediate WireGuard profile hop and browser session reset on your remote `duckai-bridge` host in ~1.5 seconds.
-- **Fast SSH Multiplexing (`ControlMaster`):** Reuses a persistent background SSH control socket (`~/.cache/vpnctl/ssh-%C`) so status checks and rotations execute in milliseconds.
-- **Remote Daemon Lifecycle Control:** Start, stop, restart, or inspect `duckai-bridge.service` directly from your laptop.
+## What It Does
+- **Per-Command VPN Routing (`vpnctl run <cmd>`):** Sets `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, and `GIT_SSH_COMMAND` (`ProxyCommand` via `nc -X 5`) for a single command so only that process uses the VPN tunnel.
+- **Instant Exit IP Rotation (`vpnctl rotate`):** Calls your remote `duckai-bridge` host to hop to the next WireGuard profile and reset browser session state in roughly one second.
+- **Fast SSH Multiplexing (`ControlMaster`):** Reuses a persistent background SSH socket (`~/.cache/vpnctl/ssh-%C`) so status checks and service commands run immediately.
+- **Remote Daemon Control (`start` / `stop` / `restart`):** Starts, stops, restarts, or inspects `duckai-bridge.service` on your remote host from any client machine on your LAN.
 
 ## Dependencies
-- **Client Machine:** Bash `>= 4.0`, OpenSSH client (`ssh`), `curl`, `python3`, `nmap-ncat` (`nc` with `-X 5` SOCKS5 support for `git` over SSH)
-- **Remote Host:** Running [`duckai-bridge`](https://github.com) (`wireproxy` SOCKS5 on port `1080` + OpenAI LAN API on port `9000`) with SSH key authentication
+- **Client Machine:** Bash `>= 4.0`, OpenSSH client (`ssh`), `curl`, `python3`, and `nmap-ncat` (`nc` with `-X 5` SOCKS5 support for `git` over SSH)
+- **Remote Host:** A running `duckai-bridge` instance (`wireproxy` SOCKS5 on port `1080` + OpenAI LAN API on port `9000`) accessible via SSH keys
 
 ## Installation
-1. Clone this repository into `~/.local/src/vpnctl` and link the CLI:
+1. Clone this repository into `~/.local/src/vpnctl` and link the executable:
 ```bash
 mkdir -p ~/.local/bin ~/.config/vpnctl
 ln -sf ~/.local/src/vpnctl/bin/vpnctl ~/.local/bin/vpnctl
 ```
-2. Create `~/.config/vpnctl/.env` with your remote host and LAN IP:
+2. Create `~/.config/vpnctl/.env` with your remote host details:
 ```ini
 VPNCTL_REMOTE_HOST=youruser@192.168.1.100
 VPNCTL_MINI_IP=192.168.1.100
+VPNCTL_HOST_LABEL=vpn-gateway
 VPNCTL_SOCKS_PORT=1080
 VPNCTL_BRIDGE_PORT=9000
 ```
 
 ## Scripts Reference (`scripts/`)
-- **`./scripts/bundle-for-ai.sh`** — Packages the clean `vpnctl` source tree and `AGENTS.md` blueprint into a single Markdown context bundle for AI coding assistants (automatically excluding `.env` and `.git`).
+- **`./scripts/bundle-for-ai.sh`** — Packages the clean `vpnctl` source tree and `AGENTS.md` blueprint into a single Markdown bundle for AI coding assistants while automatically excluding `.env` and `.git`.
 
 ## Command Reference
 ```bash
 vpnctl status              # Show active WireGuard profile, exit IP, pool size, and proxy URIs
 vpnctl socks               # Print opt-in SOCKS5h URI, shell exports, and OpenAI LAN API URL
-vpnctl ip                  # Verify live outbound exit IP through the remote SOCKS5h tunnel
-vpnctl rotate              # Rotate to a fresh WireGuard exit IP and reset browser origin state
-vpnctl run <command...>    # Execute a single CLI command through socks5h://<mini-ip>:1080
-vpnctl start|stop|restart  # Control duckai-bridge.service on the remote host
+vpnctl ip                  # Print the live outbound exit IP through the remote SOCKS5h tunnel
+vpnctl rotate              # Hop to the next WireGuard exit IP and reset browser origin state
+vpnctl run <command...>    # Run a single CLI command through socks5h://<host-ip>:1080
+vpnctl start|stop|restart  # Start, stop, or restart duckai-bridge.service on the remote host
 ```
 
 ## CLI vs. GUI App Usage
-- **CLI Tools (`curl`, `yt-dlp`, `git`):** Use `vpnctl run <command...>`:
+- **CLI Tools (`curl`, `yt-dlp`, `git`):** Prefix any command with `vpnctl run`:
 ```bash
 vpnctl run curl -fsSL https://ipify.org
 ```
-- **GUI Browsers (Firefox / Chromium):** GUI browsers ignore `ALL_PROXY` when already open. Configure Firefox under **Settings -> General -> Network Settings -> Manual proxy configuration** (**SOCKS Host:** `<VPNCTL_MINI_IP>`, **Port:** `1080`, **SOCKS v5**, **Proxy DNS when using SOCKS v5**), or launch an isolated Chromium window:
+- **GUI Browsers (Firefox / Chromium):** Running desktop browsers ignore `ALL_PROXY`. Configure Firefox under **Settings -> General -> Network Settings -> Settings...**, pick **Manual proxy configuration**, leave HTTP/HTTPS empty, set **SOCKS Host** to `<VPNCTL_MINI_IP>` and **Port** to `1080`, select **SOCKS v5**, and check **Proxy DNS when using SOCKS v5**, or launch an isolated Chromium window:
 ```bash
 chromium --proxy-server="socks5://192.168.1.100:1080" \
   --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" \
   --user-data-dir=/tmp/chrome-vpn
 ```
 
+## Credits & License
+- Built as a companion CLI for [duckai-bridge](https://github.com/godmachine81/duckai-bridge) and [torctl](https://github.com/godmachine81/torctl).
+- Maintained by **Ricky Lance Poore** (`TekPro@duck.com`). See `LICENSE` for terms.
+
 ## Companion Projects
-- **[torctl](https://github.com)** — Centralized Linux LAN Tor SOCKS5 gateway (`:9050`), session notifier, and remote `torctl` CLI.
-- **[duckai-bridge](https://github.com)** — Self-hosted OpenAI-compatible LAN API (`:9000/v1`) and rotating WireGuard SOCKS5h daemon (`:1080`).
+- **[duckai-bridge](https://github.com/godmachine81/duckai-bridge)** — Self-hosted OpenAI-compatible LAN API (`:9000/v1`) and rotating WireGuard SOCKS5h daemon (`:1080`).
+- **[torctl](https://github.com/godmachine81/torctl)** — Client-and-server LAN Tor SOCKS5 proxy (`:9050`), desktop notifier, and remote `torctl` CLI.

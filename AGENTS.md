@@ -3,7 +3,7 @@
 ## 1. Purpose
 `vpnctl` is a lightweight, `torctl`-inspired CLI controller installed on a client
 workstation (`fedora-laptop`) that manages, rotates, and tunnels traffic through
-a remote userspace WireGuard proxy host (`fedora-mini`) over SSH without
+a remote userspace WireGuard proxy host (your remote VPN host) over SSH without
 modifying local network routes or requiring root privileges.
 
 ## 2. Architecture & Invariants
