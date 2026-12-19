@@ -17,9 +17,11 @@ else
 fi
 REMOTE_HOST="${VPNCTL_REMOTE_HOST:-youruser@${MINI_IP}}"
 SOCKS_PORT="${VPNCTL_SOCKS_PORT:-1080}"
+HTTP_PORT="${VPNCTL_HTTP_PORT:-8118}"
 BRIDGE_PORT="${VPNCTL_BRIDGE_PORT:-9000}"
 BRIDGE_URL="http://${MINI_IP}:${BRIDGE_PORT}"
 SOCKS_URI="socks5h://${MINI_IP}:${SOCKS_PORT}"
+HTTP_URI="http://${MINI_IP}:${HTTP_PORT}"
 
 usage() {
   cat <<HELP
@@ -43,6 +45,7 @@ print_socks_info() {
 Opt-In App Proxy Info (runs on ${HOST_DISPLAY}; nothing routed unless configured per-app):
   SOCKS5 Host / Port:   ${MINI_IP} : ${SOCKS_PORT} (enable Remote DNS / SOCKS5h)
   SOCKS5 Proxy URI:     ${SOCKS_URI}
+  HTTP Proxy (iOS/WiFi): ${HTTP_URI} (Manual HTTP Proxy: ${MINI_IP} : ${HTTP_PORT})
   Shell Export (opt-in): export ALL_PROXY=${SOCKS_URI} HTTPS_PROXY=${SOCKS_URI}
   Per-Command Wrapper:  vpnctl run <command>
   OpenAI LAN API URL:   ${BRIDGE_URL}/v1

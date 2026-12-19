@@ -24,6 +24,7 @@ VPNCTL_REMOTE_HOST=youruser@192.168.1.100
 VPNCTL_MINI_IP=192.168.1.100
 VPNCTL_HOST_LABEL=vpn-gateway
 VPNCTL_SOCKS_PORT=1080
+VPNCTL_HTTP_PORT=8118
 VPNCTL_BRIDGE_PORT=9000
 ```
 
@@ -51,6 +52,8 @@ chromium --proxy-server="socks5://192.168.1.100:1080" \
   --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1" \
   --user-data-dir=/tmp/chrome-vpn
 ```
+
+- **iPhone / iPad Over Wi-Fi (`:8118`):** Because iOS Wi-Fi settings only support HTTP proxies (not raw SOCKS5), open **Settings -> Wi-Fi -> (i) -> HTTP Proxy -> Manual**, set **Server** to `<VPNCTL_MINI_IP>` and **Port** to `8118`, and tap **Save**.
 
 ## Credits & License
 - Built as a companion CLI for [duckai-bridge](https://github.com/godmachine81/duckai-bridge) and [torctl](https://github.com/godmachine81/torctl).

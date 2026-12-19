@@ -11,6 +11,6 @@ modifying local network routes or requiring root privileges.
   remote host (`~/.config/duckai-bridge/profiles/`). `vpnctl` never
   downloads or stores private keys locally.
 - **Zero-Leak Tunneling (`vpnctl run`):** Uses an on-demand SSH local port
-  forward (`-L 127.0.0.1:<port>:127.0.0.1:1080`) paired with `ALL_PROXY=socks5h://`
+  forward (`-L 127.0.0.1:<port>:127.0.0.1:1080 (SOCKS5h) and :8118 (HTTP CONNECT)`) paired with `ALL_PROXY=socks5h://`
   so DNS resolution always happens inside the remote WireGuard tunnel.
 - **Configuration:** Reads optional overrides from `~/.config/vpnctl/.env`.
