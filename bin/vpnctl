@@ -10,7 +10,11 @@ if [[ -f "${CFG_ENV}" ]]; then
 fi
 
 MINI_IP="${VPNCTL_MINI_IP:-192.168.1.100}"
-HOST_LABEL="${VPNCTL_HOST_LABEL:-${MINI_IP}}"
+if [[ -n "${VPNCTL_HOST_LABEL:-}" && "${VPNCTL_HOST_LABEL}" != "${MINI_IP}" ]]; then
+  HOST_DISPLAY="${VPNCTL_HOST_LABEL} (${MINI_IP})"
+else
+  HOST_DISPLAY="${MINI_IP}"
+fi
 REMOTE_HOST="${VPNCTL_REMOTE_HOST:-youruser@${MINI_IP}}"
 SOCKS_PORT="${VPNCTL_SOCKS_PORT:-1080}"
 BRIDGE_PORT="${VPNCTL_BRIDGE_PORT:-9000}"
@@ -36,7 +40,7 @@ HELP
 
 print_socks_info() {
   cat <<SOCKSEOF
-Opt-In App Proxy Info (runs on ${HOST_LABEL} (${MINI_IP}); nothing routed unless configured per-app):
+Opt-In App Proxy Info (runs on ${HOST_DISPLAY}; nothing routed unless configured per-app):
   SOCKS5 Host / Port:   ${MINI_IP} : ${SOCKS_PORT} (enable Remote DNS / SOCKS5h)
   SOCKS5 Proxy URI:     ${SOCKS_URI}
   Shell Export (opt-in): export ALL_PROXY=${SOCKS_URI} HTTPS_PROXY=${SOCKS_URI}
@@ -49,7 +53,7 @@ cmd_start() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user enable --now duckai-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
-      echo "vpnctl: started on ${HOST_LABEL} (${MINI_IP})"
+      echo "vpnctl: started on ${HOST_DISPLAY}"
       cmd_status
       return 0
     fi
@@ -60,14 +64,14 @@ cmd_start() {
 
 cmd_stop() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user stop duckai-bridge.service'
-  echo "vpnctl: stopped on ${HOST_LABEL} (${MINI_IP})"
+  echo "vpnctl: stopped on ${HOST_DISPLAY}"
 }
 
 cmd_restart() {
   ssh -n "${REMOTE_HOST}" 'systemctl --user restart duckai-bridge.service'
   for _ in $(seq 1 20); do
     if curl -fsS "${BRIDGE_URL}/health" >/dev/null 2>&1; then
-      echo "vpnctl: restarted on ${HOST_LABEL} (${MINI_IP})"
+      echo "vpnctl: restarted on ${HOST_DISPLAY}"
       cmd_status
       return 0
     fi
@@ -91,7 +95,7 @@ cmd_status() {
   curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
-print('Remote Host:    ${HOST_LABEL} (${MINI_IP})')
+print('Remote Host:    ${HOST_DISPLAY}')
 print('Running:       ', d.get('running'))
 print('Active Profile:', d.get('active_profile'))
 print('Exit IP:       ', d.get('active_exit_ip'))
