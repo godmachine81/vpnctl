@@ -39,6 +39,8 @@ vpnctl ip                  # Print the live outbound exit IP through the remote 
 vpnctl rotate              # Hop to the next WireGuard exit IP and reset browser origin state
 vpnctl run <command...>    # Run a single CLI command through socks5h://<host-ip>:1080
 vpnctl start|stop|restart  # Start, stop, or restart duckai-bridge.service on the remote host
+vpnctl auth-enable         # Generate strong API + proxy credentials and configure host & client
+vpnctl auth-disable        # Revert to unauthenticated LAN mode on host & client
 ```
 
 ## CLI vs. GUI App Usage

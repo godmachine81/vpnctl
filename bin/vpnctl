@@ -18,10 +18,20 @@ fi
 REMOTE_HOST="${VPNCTL_REMOTE_HOST:-youruser@${MINI_IP}}"
 SOCKS_PORT="${VPNCTL_SOCKS_PORT:-1080}"
 HTTP_PORT="${VPNCTL_HTTP_PORT:-8118}"
+PROXY_USER="${VPNCTL_PROXY_USER:-}"
+PROXY_PASS="${VPNCTL_PROXY_PASS:-}"
+API_KEY="${VPNCTL_API_KEY:-}"
 BRIDGE_PORT="${VPNCTL_BRIDGE_PORT:-9000}"
 BRIDGE_URL="http://${MINI_IP}:${BRIDGE_PORT}"
-SOCKS_URI="socks5h://${MINI_IP}:${SOCKS_PORT}"
-HTTP_URI="http://${MINI_IP}:${HTTP_PORT}"
+if [[ -n "${PROXY_USER}" && -n "${PROXY_PASS}" ]]; then
+  SOCKS_URI="socks5h://${PROXY_USER}:${PROXY_PASS}@${MINI_IP}:${SOCKS_PORT}"
+  HTTP_URI="http://${PROXY_USER}:${PROXY_PASS}@${MINI_IP}:${HTTP_PORT}"
+else
+  SOCKS_URI="socks5h://${MINI_IP}:${SOCKS_PORT}"
+  HTTP_URI="http://${MINI_IP}:${HTTP_PORT}"
+fi
+AUTH_HEADER=()
+[[ -n "${API_KEY}" ]] && AUTH_HEADER=(-H "Authorization: Bearer ${API_KEY}")
 
 usage() {
   cat <<HELP
@@ -84,7 +94,7 @@ cmd_restart() {
 
 cmd_rotate() {
   local resp
-  resp="$(curl -fsS -X POST "${BRIDGE_URL}/admin/rotate")"
+  resp="$(curl -fsS "${AUTH_HEADER[@]}" -X POST "${BRIDGE_URL}/admin/rotate")"
   printf '%s\n' "${resp}" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -95,7 +105,7 @@ print(f'Rotated (${MINI_IP}) -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(
 }
 
 cmd_status() {
-  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
+  curl -fsS "${AUTH_HEADER[@]}" "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 print('Remote Host:    ${HOST_DISPLAY}')
@@ -108,7 +118,7 @@ print('Pool Size:     ', d.get('pool_size'), 'profiles')
 }
 
 cmd_ip() {
-  curl -fsS "${BRIDGE_URL}/admin/status" | python3 -c "
+  curl -fsS "${AUTH_HEADER[@]}" "${BRIDGE_URL}/admin/status" | python3 -c "
 import json, sys
 print(json.load(sys.stdin).get('active_exit_ip', 'unknown'))
 "
@@ -128,6 +138,59 @@ cmd_run() {
   "$@"
 }
 
+cmd_auth_enable() {
+  local creds new_key new_user new_pass
+  creds="$(python3 -c 'import secrets; print(f"sk-duckai-{secrets.token_hex(24)} vpnuser {secrets.token_urlsafe(18)}")')"
+  read -r new_key new_user new_pass <<< "${creds}"
+  ssh -n "${REMOTE_HOST}" "python3 -c \"
+from pathlib import Path
+p = Path.home() / '.config/duckai-bridge/.env'
+p.parent.mkdir(parents=True, exist_ok=True)
+lines = p.read_text(encoding='utf-8').splitlines() if p.exists() else []
+upd = {'BRIDGE_API_KEY': '${new_key}', 'BRIDGE_PROXY_USER': '${new_user}', 'BRIDGE_PROXY_PASS': '${new_pass}'}
+out = [ln for ln in lines if not any(ln.startswith(k + '=') for k in upd)] + [f'{k}={v}' for k, v in upd.items()]
+p.write_text('\\n'.join(out) + '\\n', encoding='utf-8')
+p.chmod(0o600)
+\" && systemctl --user restart duckai-bridge.service"
+  python3 -c "
+from pathlib import Path
+p = Path('${CFG_ENV}')
+p.parent.mkdir(parents=True, exist_ok=True)
+lines = p.read_text(encoding='utf-8').splitlines() if p.exists() else []
+upd = {'VPNCTL_API_KEY': '${new_key}', 'VPNCTL_PROXY_USER': '${new_user}', 'VPNCTL_PROXY_PASS': '${new_pass}'}
+out = [ln for ln in lines if not any(ln.startswith(k + '=') for k in upd)] + [f'{k}={v}' for k, v in upd.items()]
+p.write_text('\n'.join(out) + '\n', encoding='utf-8')
+p.chmod(0o600)
+"
+  echo "Auth enabled on ${HOST_DISPLAY} and saved to ${CFG_ENV} (chmod 600)."
+  echo "  API Key (:9000/v1):           ${new_key}"
+  echo "  Proxy Username (:1080/:8118): ${new_user}"
+  echo "  Proxy Password (:1080/:8118): ${new_pass}"
+  echo "  iPhone Wi-Fi HTTP Proxy:      Server=${MINI_IP}, Port=${HTTP_PORT}, Authentication=On"
+}
+
+cmd_auth_disable() {
+  ssh -n "${REMOTE_HOST}" "python3 -c \"
+from pathlib import Path
+p = Path.home() / '.config/duckai-bridge/.env'
+if p.exists():
+    keys = ('BRIDGE_API_KEY=', 'BRIDGE_PROXY_USER=', 'BRIDGE_PROXY_PASS=')
+    out = [ln for ln in p.read_text(encoding='utf-8').splitlines() if not ln.startswith(keys)]
+    p.write_text('\\n'.join(out) + '\\n', encoding='utf-8')
+    p.chmod(0o600)
+\" && systemctl --user restart duckai-bridge.service"
+  python3 -c "
+from pathlib import Path
+p = Path('${CFG_ENV}')
+if p.exists():
+    keys = ('VPNCTL_API_KEY=', 'VPNCTL_PROXY_USER=', 'VPNCTL_PROXY_PASS=')
+    out = [ln for ln in p.read_text(encoding='utf-8').splitlines() if not ln.startswith(keys)]
+    p.write_text('\n'.join(out) + '\n', encoding='utf-8')
+    p.chmod(0o600)
+"
+  echo "Auth disabled on ${HOST_DISPLAY} and ${CFG_ENV} (open LAN mode restored)."
+}
+
 case "${1:-help}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
@@ -137,6 +200,8 @@ case "${1:-help}" in
   socks)   print_socks_info ;;
   ip)      cmd_ip ;;
   run)     shift; cmd_run "$@" ;;
+  auth-enable)  cmd_auth_enable ;;
+  auth-disable) cmd_auth_disable ;;
   -h|--help|help) usage ;;
   *) echo "Unknown command: $1" >&2; usage; exit 1 ;;
 esac
