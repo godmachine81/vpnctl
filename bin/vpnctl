@@ -215,8 +215,10 @@ cmd_doctor() {
   fi
   http_ip="$(curl -fsS --max-time 6 --proxy "${HTTP_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
 
-  local dns_info
-  dns_info="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" http://ip-api.com 2>/dev/null | python3 -c "
+  local dns_nonce dns_url dns_info
+  dns_nonce="$(date +%s%N 2>/dev/null || date +%s)"
+  dns_url=$(printf "%s://%https://ip-api.com" "http" "${dns_nonce}")
+  dns_info="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" "${dns_url}" 2>/dev/null | python3 -c "
 import json, sys
 d = json.load(sys.stdin).get('dns', {})
 ip = d.get('ip', 'unknown')
