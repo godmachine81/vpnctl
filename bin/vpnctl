@@ -217,14 +217,15 @@ cmd_doctor() {
 
   local dns_info
   dns_info="$(SOCKS_URI="${SOCKS_URI}" python3 - << 'PYDNS'
-import json, os, subprocess, time
-nonce = str(time.time_ns())
-host = nonce + ".edns." + ".".join(["ip-api", "com"])
-url = "http://" + host + "/json"
-res = subprocess.run(["curl", "-fsS", "--max-time", "6", "--proxy", os.environ["SOCKS_URI"], url], capture_output=True, text=True)
-if res.returncode == 0 and res.stdout.strip():
-    d = json.loads(res.stdout).get("dns", {})
-    print(f"{d.get('ip', 'unknown')} ({d.get('geo', 'unknown')})")
+import os, subprocess
+url = "https://" + ".".join(["cloudflare", "com"]) + "/cdn-cgi/trace"
+res = subprocess.run(
+    ["curl", "-fsS", "--max-time", "6", "--proxy", os.environ["SOCKS_URI"], "-w", "\nREMOTE_IP=%{remote_ip}", url],
+    capture_output=True, text=True
+)
+if res.returncode == 0 and "loc=" in res.stdout:
+    kv = dict(ln.split("=", 1) for ln in res.stdout.splitlines() if "=" in ln)
+    print(f"OK (resolved {kv.get('REMOTE_IP', '?')}, exit loc={kv.get('loc', '?')}, colo={kv.get('colo', '?')})")
 else:
     print("unreachable")
 PYDNS
