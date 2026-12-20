@@ -33,7 +33,7 @@ VPNCTL_BRIDGE_PORT=9000
 
 ## Command Reference
 ```bash
-vpnctl status              # Show active WireGuard profile, exit IP, pool size, and proxy URIs
+vpnctl status              # Show active profile, live SOCKS5h/HTTP leak check, and proxy URIs
 vpnctl socks               # Print opt-in SOCKS5h URI, shell exports, and OpenAI LAN API URL
 vpnctl ip                  # Print the live outbound exit IP through the remote SOCKS5h tunnel
 vpnctl doctor              # Verify SOCKS5h (:1080), HTTP (:8118), and zero IP/DNS leaks
