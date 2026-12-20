@@ -215,10 +215,20 @@ cmd_doctor() {
   fi
   http_ip="$(curl -fsS --max-time 6 --proxy "${HTTP_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
 
+  local dns_info
+  dns_info="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" http://ip-api.com 2>/dev/null | python3 -c "
+import json, sys
+d = json.load(sys.stdin).get('dns', {})
+ip = d.get('ip', 'unknown')
+geo = d.get('geo', 'unknown')
+print(f'{ip} ({geo})')
+" 2>/dev/null || echo 'unreachable')"
+
   echo "  Gateway LAN Ping:       ${lan_ping}"
   echo "  Direct Laptop WAN IP:   ${direct_ip}"
   echo "  SOCKS5h (:1080) Exit:   ${socks_ip} (${socks_ms} end-to-end)"
   echo "  HTTP (:8118) Exit:      ${http_ip}"
+  echo "  Remote Tunnel DNS:      ${dns_info}"
 
   if [[ "${socks_ip}" == "unreachable" || "${http_ip}" == "unreachable" ]]; then
     echo "  Result: WARNING — One or more proxy ports are unreachable."
