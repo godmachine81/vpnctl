@@ -200,14 +200,24 @@ if p.exists():
 }
 
 cmd_doctor() {
-  echo "Running vpnctl sanity & leak check against ${HOST_DISPLAY}..."
-  local direct_ip socks_ip http_ip
+  echo "Running vpnctl sanity, latency & leak check against ${HOST_DISPLAY}..."
+  local lan_ping direct_ip socks_raw socks_ip socks_ms http_ip
+  lan_ping="$(ping -c 1 -W 1 "${MINI_IP}" 2>/dev/null | sed -n 's/.*time=\([0-9.]*\) ms.*/\1 ms/p')"
+  [[ -z "${lan_ping}" ]] && lan_ping="unreachable"
+
   direct_ip="$(curl -fsS --max-time 5 https://ifconfig.me 2>/dev/null || echo 'unreachable')"
-  socks_ip="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
+  if socks_raw="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" -w '\n%{time_total}' https://ifconfig.me 2>/dev/null)"; then
+    socks_ip="$(printf '%s' "${socks_raw}" | sed -n '1p')"
+    socks_ms="$(printf '%s' "${socks_raw}" | sed -n '2p' | awk '{printf "%.0f ms", $1 * 1000}')"
+  else
+    socks_ip="unreachable"
+    socks_ms="timeout"
+  fi
   http_ip="$(curl -fsS --max-time 6 --proxy "${HTTP_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
 
+  echo "  Gateway LAN Ping:       ${lan_ping}"
   echo "  Direct Laptop WAN IP:   ${direct_ip}"
-  echo "  SOCKS5h (:1080) Exit:   ${socks_ip}"
+  echo "  SOCKS5h (:1080) Exit:   ${socks_ip} (${socks_ms} end-to-end)"
   echo "  HTTP (:8118) Exit:      ${http_ip}"
 
   if [[ "${socks_ip}" == "unreachable" || "${http_ip}" == "unreachable" ]]; then
