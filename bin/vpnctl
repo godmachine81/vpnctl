@@ -217,7 +217,7 @@ cmd_doctor() {
 
   local dns_nonce dns_url dns_info
   dns_nonce="$(date +%s%N 2>/dev/null || date +%s)"
-  dns_url="http://${dns_nonce}about:sanitized"
+  dns_url=$(python3 -c "import time; print('http://' + str(time.time_ns()) + '.edns.' + 'https://ip-api.com')")
   dns_info="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" "${dns_url}" 2>/dev/null | python3 -c "
 import json, sys
 d = json.load(sys.stdin).get('dns', {})
