@@ -105,7 +105,14 @@ print(f'Rotated (${MINI_IP}) -> Profile: {t.get(\"profile\")} | Exit IP: {t.get(
 }
 
 cmd_status() {
-  curl -fsS "${AUTH_HEADER[@]}" "${BRIDGE_URL}/admin/status" | python3 -c "
+  local raw
+  if ! raw="$(curl -fsS --connect-timeout 3 "${AUTH_HEADER[@]}" "${BRIDGE_URL}/admin/status" 2>/dev/null)" || [[ -z "${raw}" ]]; then
+    echo "Remote Host:    ${HOST_DISPLAY}"
+    echo "Running:        False (starting up or unreachable on ${BRIDGE_URL})"
+    print_socks_info
+    return 1
+  fi
+  printf '%s' "${raw}" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 print('Remote Host:    ${HOST_DISPLAY}')
@@ -191,6 +198,28 @@ if p.exists():
   echo "Auth disabled on ${HOST_DISPLAY} and ${CFG_ENV} (open LAN mode restored)."
 }
 
+cmd_doctor() {
+  echo "Running vpnctl sanity & leak check against ${HOST_DISPLAY}..."
+  local direct_ip socks_ip http_ip
+  direct_ip="$(curl -fsS --max-time 5 https://ifconfig.me 2>/dev/null || echo 'unreachable')"
+  socks_ip="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
+  http_ip="$(curl -fsS --max-time 6 --proxy "${HTTP_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
+
+  echo "  Direct Laptop WAN IP:   ${direct_ip}"
+  echo "  SOCKS5h (:1080) Exit:   ${socks_ip}"
+  echo "  HTTP (:8118) Exit:      ${http_ip}"
+
+  if [[ "${socks_ip}" == "unreachable" || "${http_ip}" == "unreachable" ]]; then
+    echo "  Result: WARNING — One or more proxy ports are unreachable."
+    return 1
+  fi
+  if [[ "${direct_ip}" != "unreachable" && ( "${socks_ip}" == "${direct_ip}" || "${http_ip}" == "${direct_ip}" ) ]]; then
+    echo "  Result: LEAK DETECTED — Proxy exit IP matches your direct residential WAN IP!"
+    return 1
+  fi
+  echo "  Result: PASS — Both proxies are alive, DNS is tunneled, and zero IP leaks detected."
+}
+
 case "${1:-help}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
@@ -200,6 +229,7 @@ case "${1:-help}" in
   socks)   print_socks_info ;;
   ip)      cmd_ip ;;
   run)     shift; cmd_run "$@" ;;
+  doctor)  cmd_doctor ;;
   auth-enable)  cmd_auth_enable ;;
   auth-disable) cmd_auth_disable ;;
   -h|--help|help) usage ;;

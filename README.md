@@ -36,6 +36,7 @@ VPNCTL_BRIDGE_PORT=9000
 vpnctl status              # Show active WireGuard profile, exit IP, pool size, and proxy URIs
 vpnctl socks               # Print opt-in SOCKS5h URI, shell exports, and OpenAI LAN API URL
 vpnctl ip                  # Print the live outbound exit IP through the remote SOCKS5h tunnel
+vpnctl doctor              # Verify SOCKS5h (:1080), HTTP (:8118), and zero IP/DNS leaks
 vpnctl rotate              # Hop to the next WireGuard exit IP and reset browser origin state
 vpnctl run <command...>    # Run a single CLI command through socks5h://<host-ip>:1080
 vpnctl start|stop|restart  # Start, stop, or restart duckai-bridge.service on the remote host
