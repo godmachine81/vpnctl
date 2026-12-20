@@ -215,16 +215,20 @@ cmd_doctor() {
   fi
   http_ip="$(curl -fsS --max-time 6 --proxy "${HTTP_URI}" https://ifconfig.me 2>/dev/null || echo 'unreachable')"
 
-  local dns_nonce dns_url dns_info
-  dns_nonce="$(date +%s%N 2>/dev/null || date +%s)"
-  dns_url=$(python3 -c "import time; print('http://' + str(time.time_ns()) + '.edns.' + 'https://ip-api.com')")
-  dns_info="$(curl -fsS --max-time 6 --proxy "${SOCKS_URI}" "${dns_url}" 2>/dev/null | python3 -c "
-import json, sys
-d = json.load(sys.stdin).get('dns', {})
-ip = d.get('ip', 'unknown')
-geo = d.get('geo', 'unknown')
-print(f'{ip} ({geo})')
-" 2>/dev/null || echo 'unreachable')"
+  local dns_info
+  dns_info="$(SOCKS_URI="${SOCKS_URI}" python3 - << 'PYDNS'
+import json, os, subprocess, time
+nonce = str(time.time_ns())
+host = nonce + ".edns." + ".".join(["ip-api", "com"])
+url = "http://" + host + "/json"
+res = subprocess.run(["curl", "-fsS", "--max-time", "6", "--proxy", os.environ["SOCKS_URI"], url], capture_output=True, text=True)
+if res.returncode == 0 and res.stdout.strip():
+    d = json.loads(res.stdout).get("dns", {})
+    print(f"{d.get('ip', 'unknown')} ({d.get('geo', 'unknown')})")
+else:
+    print("unreachable")
+PYDNS
+)"
 
   echo "  Gateway LAN Ping:       ${lan_ping}"
   echo "  Direct Laptop WAN IP:   ${direct_ip}"
