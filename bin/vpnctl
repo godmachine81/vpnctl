@@ -248,6 +248,12 @@ PYDNS
   echo "  Result: PASS — Both proxies are alive, DNS is tunneled, and zero IP leaks detected."
 }
 
+cmd_logs() {
+  local count="${1:-40}"
+  echo "=== Recent journald logs on ${HOST_DISPLAY} (last ${count} lines) ==="
+  ssh -n "${REMOTE_HOST}" "journalctl --user -u duckai-bridge.service -u duckai-sweep.service -n ${count} --no-pager"
+}
+
 case "${1:-help}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
@@ -258,6 +264,7 @@ case "${1:-help}" in
   ip)      cmd_ip ;;
   run)     shift; cmd_run "$@" ;;
   doctor)  cmd_doctor ;;
+  logs)    cmd_logs "${2:-40}" ;;
   auth-enable)  cmd_auth_enable ;;
   auth-disable) cmd_auth_disable ;;
   -h|--help|help) usage ;;
