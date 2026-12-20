@@ -225,7 +225,7 @@ res = subprocess.run(
 )
 if res.returncode == 0 and "loc=" in res.stdout:
     kv = dict(ln.split("=", 1) for ln in res.stdout.splitlines() if "=" in ln)
-    print(f"OK (resolved {kv.get('REMOTE_IP', '?')}, exit loc={kv.get('loc', '?')}, colo={kv.get('colo', '?')})")
+    print(f"OK (remote DNS via tunnel; exit loc={kv.get('loc', '?')}, colo={kv.get('colo', '?')})")
 else:
     print("unreachable")
 PYDNS
